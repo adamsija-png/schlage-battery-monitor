@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Schlage Battery Monitor</title>
+<style>
+  body { font-family: -apple-system, "Segoe UI", Roboto, sans-serif;
+         margin: 0; padding: 16px; background: #f6f8fa; color: #1f2328; }
+  h1 { font-size: 22px; margin: 4px 0 2px; }
+  .sub { color: #59636e; font-size: 14px; margin-bottom: 16px; }
+  .cards { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
+  .card { background: #fff; border: 1px solid #d1d9e0; border-radius: 10px;
+          padding: 14px 16px; flex: 1 1 200px; }
+  .card h2 { font-size: 16px; margin: 0 0 6px; }
+  .pct { font-size: 40px; font-weight: 700; line-height: 1; }
+  .bar { height: 12px; background: #e6ebef; border-radius: 6px;
+         margin: 10px 0; overflow: hidden; }
+  .fill { height: 100%; border-radius: 6px; }
+  .meta { font-size: 13px; color: #59636e; line-height: 1.55; }
+  .chartbox { background: #fff; border: 1px solid #d1d9e0;
+              border-radius: 10px; padding: 12px; }
+  canvas { width: 100%; height: auto; display: block; }
+  .legend { font-size: 13px; margin-top: 8px; color: #59636e; }
+  .dot { display: inline-block; width: 10px; height: 10px;
+         border-radius: 50%; margin: 0 4px 0 12px; }
+</style>
+</head>
+<body>
+<h1>Schlage Battery Monitor</h1>
+<div class="sub" id="updated">Loading...</div>
+<div class="cards" id="cards"></div>
+<div class="chartbox">
+  <canvas id="chart" width="1100" height="520"></canvas>
+  <div class="legend" id="legend"></div>
+</div>
+
+<script>
+const LOCKS = [
+  { key: "gh",      name: "Guest House", color: "#1f6feb",
+    defaultStart: "2025-11-29" },
+  { key: "main",    name: "Main",        color: "#e07b24",
+    defaultStart: "2026-01-28" },
+  { key: "lockout", name: "Lockout",     color: "#1a9e4b",
+    defaultStart: "2026-01-28" },
+];
+const MODEL = [
+  [86, 100, 0.233], [65, 86, 0.350], [45, 65, 0.400],
+  [25, 45, 0.450], [0, 25, 0.500],
+];
+function segIndex(p) {
+  for (let i = 0; i < MODEL.length; i++)
+    if (p >= MODEL[i][0] && p <= MODEL[i][1]) return i;
+  return MODEL.length - 1;
+}
+function rates(series) {
+  const tot = MODEL.map(() => ({ days: 0, drain: 0 }));
+  for (let i = 1; i < series.length; i++) {
+    const days = (series[i].d - series[i-1].d) / 86400000;
+    const drain = series[i-1].v - series[i].v;
+    if (days <= 0 || drain <= 0) continue;
+    const seg = segIndex((series[i-1].v + series[i].v) / 2);
+    tot[seg].days += days; tot[seg].drain += drain;
+  }
+  return MODEL.map((m, i) => tot[i].days > 5
+    ? Math.max((tot[i].drain / tot[i].days) * 0.70 + m[2] * 0.30, 0.01)
+    : m[2]);
+}
+function daysUntil(pct, target, r) {
+  let cur = pct, days = 0;
+  while (cur > target && days < 2000) { cur -= r[segIndex(cur)]; days++; }
+  return days;
+}
+function fmtDate(d) {
+  return d.toLocaleDateString("en-US",
+    { month: "short", day: "numeric", year: "numeric" });
+}
+function barColor(p) {
+  return p > 60 ? "#1a9e4b" : p > 30 ? "#d9a400" : "#d1242f";
+}
+
+async function main() {
+  const text = await (await fetch("data.csv?x=" + Date.now())).text();
+  const lines = text.trim().split(/\r?\n/);
+  const head = lines[0].split(",");
+  const rows = lines.slice(1).map(l => {
+    const c = l.split(","); const o = {};
+    head.forEach((h, i) => o[h.trim()] = c[i]);
+    o.date = new Date(o.date + "T12:00:00");
+    return o;
+  }).filter(r => !isNaN(r.date));
+
+  const data = LOCKS.map(lock => {
+    const full = rows
+      .filter(r => r[lock.key] !== "" && r[lock.key] != null)
+      .map(r => ({ d: r.date, v: parseFloat(r[lock.key]) }))
+      .filter(p => !isNaN(p.v));
+    let start = new Date(lock.defaultStart + "T12:00:00");
+    for (let i = 1; i < full.length; i++)
+      if (full[i].v - full[i-1].v > 20) start = full[i].d;
+    const current = full.filter(p => p.d >= start);
+    const r = rates(full);
+    const last = current[current.length - 1];
+    const d20 = new Date(last.d.getTime() +
+      daysUntil(last.v, 20, r) * 86400000);
+    const d0 = new Date(last.d.getTime() +
+      daysUntil(last.v, 0, r) * 86400000);
+    const proj = [{ d: last.d, v: last.v }];
+    let cur = last.v, t = last.d.getTime();
+    while (cur > 0 && proj.length < 400) {
+      cur = Math.max(0, cur - r[segIndex(cur)]);
+      t += 86400000;
+      proj.push({ d: new Date(t), v: cur });
+    }
+    return Object.assign({}, lock,
+      { full, current, start, last, d20, d0, proj });
+  });
+
+  const latest = data.map(d => d.last.d).sort((a, b) => b - a)[0];
+  document.getElementById("updated").textContent =
+    "Last reading " + fmtDate(latest) + " - updates daily";
+
+  document.getElementById("cards").innerHTML = data.map(d =>
+    '<div class="card"><h2>' + d.name + '</h2>' +
+    '<div class="pct">' + Math.round(d.last.v) + '%</div>' +
+    '<div class="bar"><div class="fill" style="width:' + d.last.v +
+    '%;background:' + barColor(d.last.v) + '"></div></div>' +
+    '<div class="meta">Batteries in since ' + fmtDate(d.start) +
+    '<br>Hits 20% around <b>' + fmtDate(d.d20) + '</b>' +
+    '<br>Hits 0% around <b>' + fmtDate(d.d0) + '</b></div></div>'
+  ).join("");
+
+  document.getElementById("legend").innerHTML =
+    "Solid: actual - dashed: projected" + data.map(d =>
+      '<span class="dot" style="background:' + d.color + '"></span>' +
+      d.name).join("");
+
+  draw(data, rows);
+}
+
+function draw(data, rows) {
+  const cv = document.getElementById("chart");
+  const ctx = cv.getContext("2d");
+  const W = cv.width, H = cv.height;
+  const L = 46, R = 14, T = 14, B = 34;
+  const t0 = Math.min.apply(null, rows.map(r => r.date.getTime()));
+  const t1 = Math.max.apply(null,
+    data.map(d => d.proj[d.proj.length-1].d.getTime()));
+  const X = t => L + (t - t0) / (t1 - t0) * (W - L - R);
+  const Y = v => T + (100 - v) / 100 * (H - T - B);
+
+  ctx.clearRect(0, 0, W, H);
+  ctx.font = "12px sans-serif"; ctx.fillStyle = "#59636e";
+  [0, 20, 40, 60, 80, 100].forEach(v => {
+    ctx.strokeStyle = v === 20 ? "#b6bfc9" : "#e6ebef";
+    ctx.setLineDash(v === 20 ? [4, 4] : []);
+    ctx.beginPath(); ctx.moveTo(L, Y(v));
+    ctx.lineTo(W - R, Y(v)); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillText(v + "%", 8, Y(v) + 4);
+  });
+  const months = Math.max(1, Math.round((t1 - t0) / 2592000000));
+  const step = Math.max(1, Math.round(months / 8));
+  const d = new Date(t0); d.setDate(1);
+  while (d.getTime() <= t1) {
+    const x = X(d.getTime());
+    if (x >= L) ctx.fillText(
+      d.toLocaleDateString("en-US", { month: "short", year: "2-digit" }),
+      x - 16, H - 12);
+    d.setMonth(d.getMonth() + step);
+  }
+
+  data.forEach(s => {
+    ctx.strokeStyle = s.color; ctx.lineWidth = 2.2; ctx.setLineDash([]);
+    ctx.beginPath();
+    s.current.forEach((p, i) =>
+      i ? ctx.lineTo(X(p.d.getTime()), Y(p.v))
+        : ctx.moveTo(X(p.d.getTime()), Y(p.v)));
+    ctx.stroke();
+    ctx.fillStyle = s.color;
+    s.current.forEach(p => {
+      ctx.beginPath();
+      ctx.arc(X(p.d.getTime()), Y(p.v), 2.6, 0, 7); ctx.fill();
+    });
+    ctx.globalAlpha = 0.65; ctx.setLineDash([6, 5]);
+    ctx.beginPath();
+    s.proj.forEach((p, i) =>
+      i ? ctx.lineTo(X(p.d.getTime()), Y(p.v))
+        : ctx.moveTo(X(p.d.getTime()), Y(p.v)));
+    ctx.stroke();
+    ctx.globalAlpha = 1; ctx.setLineDash([]);
+  });
+}
+
+main().catch(e => {
+  document.getElementById("updated").textContent =
+    "Could not load data.csv: " + e.message;
+});
+</script>
+</body>
+</html>
