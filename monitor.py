@@ -264,6 +264,11 @@ def calculate_historical_rates(series):
         if days > 5:
             actual = drain / days
             rate = actual * 0.70 + baseline * 0.30
+        elif i > 0:
+            # No real history in this band (e.g. below the lowest level
+            # ever observed): assume the same slope as the band above
+            # instead of falling back to the flatter baseline.
+            rate = rates[i - 1]
         else:
             rate = baseline
         rates[i] = max(rate, 0.01)

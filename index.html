@@ -62,9 +62,20 @@ function rates(series) {
     const seg = segIndex((series[i-1].v + series[i].v) / 2);
     tot[seg].days += days; tot[seg].drain += drain;
   }
-  return MODEL.map((m, i) => tot[i].days > 5
-    ? Math.max((tot[i].drain / tot[i].days) * 0.70 + m[2] * 0.30, 0.01)
-    : m[2]);
+  const out = [];
+  MODEL.forEach((m, i) => {
+    if (tot[i].days > 5) {
+      out.push(Math.max((tot[i].drain / tot[i].days) * 0.70 + m[2] * 0.30, 0.01));
+    } else if (i > 0) {
+      // No real history in this band (e.g. below the lowest level ever
+      // observed): assume the same slope as the band above instead of
+      // falling back to the flatter baseline.
+      out.push(out[i - 1]);
+    } else {
+      out.push(m[2]);
+    }
+  });
+  return out;
 }
 function daysUntil(pct, target, r) {
   let cur = pct, days = 0;
