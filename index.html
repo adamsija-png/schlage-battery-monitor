@@ -176,8 +176,9 @@ function draw(data, rows) {
   while (d.getTime() <= t1) {
     const x = X(d.getTime());
     if (x >= L) ctx.fillText(
-      d.toLocaleDateString("en-US", { month: "short", year: "2-digit" }),
-      x - 16, H - 12);
+      d.toLocaleDateString("en-US", { month: "short" }) +
+        " \u2019" + String(d.getFullYear()).slice(2),
+      x - 18, H - 12);
     d.setMonth(d.getMonth() + step);
   }
 
