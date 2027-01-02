@@ -1,12 +1,12 @@
 # Schlage Battery Monitor
 
-Last updated: Friday, January 01, 2027
+Last updated: Saturday, January 02, 2027
 
 | Lock | Battery | Last reading | Hits 20% | Hits 0% | Battery start |
 |---|---|---|---|---|---|
-| Guest House | **10%** | 01/01/27 | 01/01/27 | 01/12/27 | 11/29/25 |
-| Main | **92%** | 01/01/27 | 04/12/27 | 04/30/27 | 12/04/26 |
-| Lockout | **37%** | 01/01/27 | 01/09/27 | 01/18/27 | 12/04/26 |
+| Guest House | **9%** | 01/02/27 | 01/02/27 | 01/12/27 | 11/29/25 |
+| Main | **92%** | 01/02/27 | 04/13/27 | 05/01/27 | 12/04/26 |
+| Lockout | **36%** | 01/02/27 | 01/10/27 | 01/20/27 | 12/04/26 |
 
 ![Battery history and projection](battery_plot.png)
 
